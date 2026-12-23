@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -48,14 +49,17 @@ type Ingredient struct {
 
 // Timer represents a time duration
 type Timer struct {
-	Name     string  // name of the timer
-	Duration float64 // duration of the timer
-	Unit     string  // time unit of the duration
+	Name        string  // name of the timer
+	Duration    float64 // duration of the timer
+	DurationRaw string  // duration of the timer as raw text, e.g. "8-10"
+	Unit        string  // time unit of the duration
 }
 
 // Step represents a recipe step
 type Step struct {
+	Section     string       // section heading, set when the line is a heading rather than a step
 	Directions  string       // step directions as plain text
+	Markdown    string       // step directions with ingredient names emphasised
 	Timers      []Timer      // list of timers in the step
 	Ingredients []Ingredient // list of ingredients used in the step
 	Cookware    []Cookware   // list of cookware used in the step
@@ -131,7 +135,9 @@ func ParseStream(s io.Reader) (*Recipe, error) {
 }
 
 func parseLine(line string, recipe *Recipe) error {
-	if strings.HasPrefix(line, commentsLinePrefix) {
+	if section := parseSection(line); section != "" {
+		recipe.Steps = append(recipe.Steps, Step{Section: section})
+	} else if strings.HasPrefix(line, commentsLinePrefix) {
 		commentLine, err := parseSingleLineComment(line)
 		if err != nil {
 			return err
@@ -140,7 +146,11 @@ func parseLine(line string, recipe *Recipe) error {
 	} else if strings.HasPrefix(line, metadataLinePrefix) {
 		key, value, err := parseMetadata(line)
 		if err != nil {
-			return err
+			// ">> Some Title" with no key is a common shorthand for the name
+			key, value = "name", strings.TrimSpace(line[2:])
+			if value == "" || recipe.Metadata["name"] != "" {
+				return nil
+			}
 		}
 		recipe.Metadata[key] = value
 	} else {
@@ -151,6 +161,24 @@ func parseLine(line string, recipe *Recipe) error {
 		recipe.Steps = append(recipe.Steps, *step)
 	}
 	return nil
+}
+
+var numberedSection = regexp.MustCompile(`^#Step \d+:\s*(.+)$`)
+
+// parseSection returns the heading text if the line is a section heading, either
+// cooklang's "== Heading ==", a whole-line "-- Heading" or "#Step 1: Heading"
+func parseSection(line string) string {
+	line = strings.TrimSpace(line)
+	if match := numberedSection.FindStringSubmatch(line); match != nil {
+		return match[1]
+	}
+	if strings.HasPrefix(line, "=") {
+		return strings.TrimSpace(strings.Trim(line, "="))
+	}
+	if strings.HasPrefix(line, commentsLinePrefix) {
+		return strings.TrimSpace(line[len(commentsLinePrefix):])
+	}
+	return ""
 }
 
 func parseSingleLineComment(line string) (string, error) {
@@ -178,7 +206,11 @@ func parseRecipe(line string) (*Step, error) {
 		Cookware:    make([]Cookware, 0),
 	}
 	skipIndex := -1
-	var directions strings.Builder
+	var directions, markdown strings.Builder
+	write := func(s string) {
+		directions.WriteString(s)
+		markdown.WriteString(s)
+	}
 	var err error
 	var skipNext int
 	var ingredient *Ingredient
@@ -198,6 +230,9 @@ func parseRecipe(line string) (*Step, error) {
 			skipIndex = index + skipNext
 			step.Ingredients = append(step.Ingredients, *ingredient)
 			directions.WriteString((*ingredient).Name)
+			if name := strings.TrimSpace(ingredient.Name); name != "" {
+				markdown.WriteString("*" + name + "*")
+			}
 			continue
 		}
 		if ch == prefixCookware {
@@ -208,7 +243,7 @@ func parseRecipe(line string) (*Step, error) {
 			}
 			skipIndex = index + skipNext
 			step.Cookware = append(step.Cookware, *Cookware)
-			directions.WriteString((*Cookware).Name)
+			write((*Cookware).Name)
 			continue
 		}
 		if ch == prefixTimer {
@@ -219,7 +254,7 @@ func parseRecipe(line string) (*Step, error) {
 			}
 			skipIndex = index + skipNext
 			step.Timers = append(step.Timers, *timer)
-			directions.WriteString(fmt.Sprintf("%v %s", (*timer).Duration, (*timer).Unit))
+			write(strings.TrimSpace(timer.DurationRaw + " " + timer.Unit))
 			continue
 		}
 		if ch == prefixBlockComment {
@@ -248,9 +283,10 @@ func parseRecipe(line string) (*Step, error) {
 			}
 		}
 		// raw string
-		directions.WriteRune(ch)
+		write(string(ch))
 	}
 	step.Directions = strings.TrimSpace(directions.String())
+	step.Markdown = strings.TrimSpace(markdown.String())
 	return &step, nil
 }
 
@@ -303,6 +339,9 @@ func getFloat(s string) (bool, float64, error) {
 	if err != nil {
 		return false, 0, err
 	}
+	if denominator == 0 {
+		return false, 0, fmt.Errorf("invalid fraction: %s", trimmedValue)
+	}
 	return true, float64(numerator) / float64(denominator), nil
 }
 
@@ -350,6 +389,12 @@ func getAmount(s string, defaultValue float64) (*IngredientAmount, error) {
 	if index == -1 {
 		isNumeric, f, _ := getFloat(s)
 		if !isNumeric {
+			// tolerate a missing "%", e.g. "2 tbsp"
+			if number, unit, found := strings.Cut(strings.TrimSpace(s), " "); found {
+				if ok, value, _ := getFloat(number); ok {
+					return &IngredientAmount{Quantity: value, QuantityRaw: number, Unit: strings.TrimSpace(unit), IsNumeric: true}, nil
+				}
+			}
 			f = defaultValue
 		}
 		return &IngredientAmount{Quantity: f, QuantityRaw: strings.TrimSpace(s), IsNumeric: isNumeric}, nil
@@ -374,22 +419,21 @@ func getCookwareFromRawString(s string) (*Cookware, error) {
 }
 
 func getTimerFromRawString(s string) (*Timer, error) {
-	name := ""
-	index := strings.Index(s, "{")
-	if index > -1 {
-		name = strings.TrimSpace(s[:index])
-		s = s[index+1:]
+	timer := &Timer{}
+	if index := strings.Index(s, "{"); index > -1 {
+		timer.Name = strings.TrimSpace(s[:index])
+		s = strings.TrimSuffix(s[index+1:], "}")
 	}
-	index = strings.Index(s, "%")
-	if index == -1 {
-		return nil, fmt.Errorf("invalid timer syntax: %s", s)
+	duration, unit, found := strings.Cut(s, "%")
+	if !found {
+		// tolerate a missing "%", e.g. "30 seconds"
+		duration, unit, _ = strings.Cut(strings.TrimSpace(s), " ")
 	}
-	isNumeric, f, err := getFloat(s[:index])
-	if err != nil {
-		return nil, err
+	timer.DurationRaw = strings.TrimSpace(duration)
+	timer.Unit = strings.TrimSpace(unit)
+	// ranges such as "8-10" have no single duration, only the raw text
+	if isNumeric, value, _ := getFloat(duration); isNumeric {
+		timer.Duration = value
 	}
-	if !isNumeric {
-		return &Timer{Name: name, Duration: 0, Unit: s[index+1 : len(s)-1]}, nil
-	}
-	return &Timer{Name: name, Duration: f, Unit: s[index+1 : len(s)-1]}, nil
+	return timer, nil
 }

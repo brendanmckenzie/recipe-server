@@ -1,6 +1,6 @@
 # Recipe Server
 
-Welcome to the Recipe Server! This project is designed to provide a simple web interface for surfacing recipes written in the CookLang format. The backend of the application is built using the Go programming language, while the frontend is developed using vanilla React (based on create-react-app). This readme will guide you through setting up the development environment and provide an overview of the project structure and important details.
+Welcome to the Recipe Server! This project is designed to provide a simple web interface for surfacing recipes written in the CookLang format. The backend of the application is built using the Go programming language, while the frontend is a small React app built with Vite. This readme will guide you through setting up the development environment and provide an overview of the project structure and important details.
 
 ## Table of Contents
 
@@ -22,7 +22,8 @@ Recipe Server is a platform that allows users to access and share recipes writte
 ## Features
 
 - Browse a collection of recipes written in CookLang.
-- Search for recipes based on ingredients, cuisine, or keywords.
+- Search for recipes by name, cuisine or ingredient.
+- Scale ingredient amounts, tick off ingredients and steps, and keep the screen on while cooking.
 - View detailed information for each recipe, including ingredients and steps.
 - Responsive web design for optimal use on both desktop and mobile devices.
 
@@ -33,7 +34,7 @@ Recipe Server is a platform that allows users to access and share recipes writte
 Before you begin, ensure you have the following installed:
 
 - Go (1.21+)
-- Node.js (18+)
+- Node.js (22+)
 - yarn (1.x)
 
 ### Installation
@@ -100,7 +101,7 @@ The frontend is configured to proxy requests to the backend server running on po
 
 ## Building the Application
 
-RUn `make` in the root directory to build the server.
+Run `make` in the root directory to build the server.
 
 This will produce a single binary - `recipe-server` - with the frontend embedded. The binary can be run directly to start the server.
 

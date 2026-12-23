@@ -60,6 +60,9 @@ var IngredientAmountType = graphql.NewObject(graphql.ObjectConfig{
 		"isNumeric": &graphql.Field{
 			Type: graphql.Boolean,
 		},
+		"quantityRaw": &graphql.Field{
+			Type: graphql.String,
+		},
 	},
 })
 
@@ -78,7 +81,13 @@ var IngredientType = graphql.NewObject(graphql.ObjectConfig{
 var StepType = graphql.NewObject(graphql.ObjectConfig{
 	Name: "Step",
 	Fields: graphql.Fields{
+		"section": &graphql.Field{
+			Type: graphql.String,
+		},
 		"directions": &graphql.Field{
+			Type: graphql.String,
+		},
+		"markdown": &graphql.Field{
 			Type: graphql.String,
 		},
 		"ingredients": &graphql.Field{
@@ -104,6 +113,31 @@ var RecipeType = graphql.NewObject(graphql.ObjectConfig{
 		},
 		"metadata": &graphql.Field{
 			Type: graphql.NewList(MapType),
+		},
+	},
+})
+
+type RecipeSummaryObj struct {
+	Path        string   `json:"path"`
+	Name        string   `json:"name"`
+	Cuisine     string   `json:"cuisine"`
+	Ingredients []string `json:"ingredients"`
+}
+
+var RecipeSummaryType = graphql.NewObject(graphql.ObjectConfig{
+	Name: "RecipeSummary",
+	Fields: graphql.Fields{
+		"path": &graphql.Field{
+			Type: graphql.String,
+		},
+		"name": &graphql.Field{
+			Type: graphql.String,
+		},
+		"cuisine": &graphql.Field{
+			Type: graphql.String,
+		},
+		"ingredients": &graphql.Field{
+			Type: graphql.NewList(graphql.String),
 		},
 	},
 })

@@ -22,6 +22,11 @@ var rootQuery = graphql.NewObject(graphql.ObjectConfig{
 			},
 		},
 
+		"recipes": &graphql.Field{
+			Type:    graphql.NewList(RecipeSummaryType),
+			Resolve: resolveRecipes,
+		},
+
 		"folder": &graphql.Field{
 			Type:    graphql.NewList(FolderItem),
 			Resolve: resolveFolder,

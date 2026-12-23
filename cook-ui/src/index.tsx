@@ -1,50 +1,43 @@
-import React from "react";
-import ReactDOM from "react-dom/client";
-import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { createBrowserRouter, Outlet, ScrollRestoration } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import { getRecipe, listRecipes } from "./api";
+import { ErrorRoute } from "./routes/error";
 import { HomeRoute } from "./routes/home";
 import { RecipeRoute } from "./routes/recipe";
-import { client } from "./client";
-import { GetRecipeDocument, ListFolderDocument } from "./gql/graphql";
 
+import "@fontsource-variable/atkinson-hyperlegible-next";
+import "@fontsource-variable/familjen-grotesk";
 import "./index.css";
 
 const router = createBrowserRouter([
   {
-    path: "/",
-    element: <HomeRoute />,
-    loader: async ({ request }) => {
-      const path = new URL(request.url).searchParams.get("path");
-      const result = await client.query({
-        query: ListFolderDocument,
-        variables: {
-          path,
+    element: (
+      <>
+        <Outlet />
+        <ScrollRestoration />
+      </>
+    ),
+    errorElement: <ErrorRoute />,
+    hydrateFallbackElement: <></>,
+    children: [
+      { path: "/", element: <HomeRoute />, loader: listRecipes },
+      {
+        path: "/recipes/*",
+        element: <RecipeRoute />,
+        loader: async ({ params }) => {
+          const path = params["*"]!;
+          return { path, recipe: await getRecipe(path) };
         },
-      });
-      if (!result.data.folder) {
-        throw new Response("Not Found", { status: 404 });
-      }
-      return { path, items: result.data.folder };
-    },
-  },
-  {
-    path: "/recipes/*",
-    element: <RecipeRoute />,
-    loader: async ({ params }) => {
-      const result = await client.query({
-        query: GetRecipeDocument,
-        variables: { path: params["*"]! },
-      });
-      if (!result.data.recipe) {
-        throw new Response("Not Found", { status: 404 });
-      }
-      return result.data.recipe;
-    },
+      },
+      { path: "*", element: <ErrorRoute />, loader: () => { throw new Response("Not Found", { status: 404 }); } },
+    ],
   },
 ]);
 
-const root = ReactDOM.createRoot(document.getElementById("root")!);
-root.render(
-  <React.StrictMode>
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
     <RouterProvider router={router} />
-  </React.StrictMode>
+  </StrictMode>
 );

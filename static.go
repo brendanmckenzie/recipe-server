@@ -4,7 +4,7 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
-	"os"
+	"strings"
 )
 
 //go:embed cook-ui/build/*
@@ -15,19 +15,25 @@ type SpaHandler struct {
 }
 
 func (h *SpaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	fs := http.FileServer(http.FS(h.Root))
+	path := strings.TrimPrefix(r.URL.Path, "/")
+	isAsset := strings.HasPrefix(path, "assets/")
 
-	f, err := subfs.Open(r.URL.Path[1:])
-	if err != nil {
-		if os.IsNotExist(err) {
-			r.URL.Path = "/"
-		}
+	info, err := fs.Stat(h.Root, path)
+	found := err == nil && !info.IsDir()
+
+	if found && isAsset {
+		// asset file names contain a content hash, so they never change
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
-		f.Close()
+		w.Header().Set("Cache-Control", "no-cache")
 	}
 
-	// default serve
-	fs.ServeHTTP(w, r)
+	if !found && !isAsset {
+		// client-side route
+		r.URL.Path = "/"
+	}
+
+	http.FileServer(http.FS(h.Root)).ServeHTTP(w, r)
 }
 
 var subfs, _ = fs.Sub(content, "cook-ui/build")
